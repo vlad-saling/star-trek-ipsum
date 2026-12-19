@@ -1,10 +1,16 @@
 'use strict';
 
+var path = require('path');
+
 module.exports = function(grunt) {
 
   grunt.initConfig({
 
     sass: {
+      options: {
+        implementation: require('sass'),
+        sourceMap: false
+      },
       dev: {
         options: {
           style: 'expanded',
@@ -15,8 +21,7 @@ module.exports = function(grunt) {
       },
       prod: {
         options: {
-          outputStyle: 'compressed',
-          "sourcemap=none": ''
+          style: 'compressed',
         },
         files: {
           'docs/css/style.css': 'src/css/style.scss',
@@ -65,7 +70,7 @@ module.exports = function(grunt) {
     copy: {
       stuff: {
         expand: true,
-        cwd: 'dev',
+        cwd: 'src',
         src: 'robots.txt',
         dest: 'docs/',
       }
@@ -82,17 +87,6 @@ module.exports = function(grunt) {
 
         }
       }
-    },
-    
-    jsonmin: {
-        dev: {
-            options: {
-                stripWhitespace: true
-            },
-            files: {
-                "src/content/content.json" : "src/content/content.source.json",
-            }
-        }
     },
 
     embed: {
@@ -115,11 +109,55 @@ module.exports = function(grunt) {
   grunt.loadNpmTasks('grunt-contrib-uglify');
   grunt.loadNpmTasks('grunt-contrib-htmlmin');
   grunt.loadNpmTasks('grunt-processhtml');
-  grunt.loadNpmTasks('grunt-jsonmin');
-  grunt.loadNpmTasks('grunt-embed');
 
   //for my bad memory
-  grunt.registerTask('production', ['sass:prod', 'uglify', 'jsonmin:dev','concat','copy','processhtml','htmlmin', 'embed']);
+  grunt.registerTask('production', ['sass:prod', 'uglify', 'concat','copy','processhtml','htmlmin', 'embed']);
   grunt.registerTask('indexTemplates', ['watch:processhtml']);
+
+  // Inlines local stylesheet and script references into the built html.
+  // Replaces grunt-embed, whose CoffeeScript task and years-old dependency
+  // tree (resource-embedder, lodash 2.x) no longer install/run cleanly.
+  grunt.registerMultiTask('embed', 'Inlines local CSS and JS into HTML', function() {
+    var options = this.options({ threshold: 30 * 1024 });
+
+    this.files.forEach(function(file) {
+      var dest = file.dest;
+      var html = grunt.file.read(dest);
+
+      var inline = function(url, fallback, wrap) {
+        if (/^(?:[a-z]+:)?\/\//i.test(url)) {
+          return fallback;
+        }
+        var src = path.join(path.dirname(dest), url);
+        if (!grunt.file.exists(src)) {
+          grunt.log.warn('Embed source "' + src + '" not found.');
+          return fallback;
+        }
+        var content = grunt.file.read(src);
+        if (Buffer.byteLength(content) > options.threshold) {
+          return fallback;
+        }
+        return wrap(content.replace(/\s+$/, ''));
+      };
+
+      html = html.replace(/<link\b[^>]*\bhref=["']([^"']+)["'][^>]*>/gi, function(tag, href) {
+        if (!/\brel=["']stylesheet["']/i.test(tag)) {
+          return tag;
+        }
+        return inline(href, tag, function(content) {
+          return '<style>' + content + '</style>';
+        });
+      });
+
+      html = html.replace(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>\s*<\/script>/gi, function(tag, src) {
+        return inline(src, tag, function(content) {
+          return '<script>' + content + '</script>';
+        });
+      });
+
+      grunt.file.write(dest, html);
+      grunt.log.ok('File "' + dest + '" created.');
+    });
+  });
 
 };
