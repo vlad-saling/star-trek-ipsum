@@ -71,7 +71,7 @@ module.exports = function(grunt) {
       stuff: {
         expand: true,
         cwd: 'src',
-        src: 'robots.txt',
+        src: ['robots.txt', 'img/**/*'],
         dest: 'docs/',
       }
     },
